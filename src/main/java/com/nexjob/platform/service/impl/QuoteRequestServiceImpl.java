@@ -29,15 +29,18 @@ import com.nexjob.platform.repository.BookingRepository;
 import com.nexjob.platform.repository.BookingStatusHistoryRepository;
 import com.nexjob.platform.repository.CategoryRepository;
 import com.nexjob.platform.repository.ProviderProfileRepository;
+import com.nexjob.platform.repository.ProviderTimeOffRepository;
 import com.nexjob.platform.repository.QuoteRepository;
 import com.nexjob.platform.repository.QuoteRequestRecipientRepository;
 import com.nexjob.platform.repository.QuoteRequestRepository;
 import com.nexjob.platform.repository.ServiceOfferingRepository;
 import com.nexjob.platform.security.SecurityUtils;
+import com.nexjob.platform.service.FileStorageService;
 import com.nexjob.platform.service.NotificationService;
 import com.nexjob.platform.service.PostalCodeLookupService;
 import com.nexjob.platform.service.ProviderSpecifications;
 import com.nexjob.platform.service.QuoteRequestService;
+import com.nexjob.platform.util.AfterCommitRunner;
 import com.nexjob.platform.util.GeoUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -47,11 +50,16 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -61,6 +69,8 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
     // Un prestador fuera de este radio no puede trasladarse de forma razonable, asi que
     // nunca se le notifica aunque eso signifique juntar menos de MAX_RECIPIENTS (o ninguno).
     private static final double RADIUS_KM = 50;
+    private static final BigDecimal MIN_QUOTE_PRICE = new BigDecimal("0.01");
+    private static final BigDecimal MAX_QUOTE_PRICE = new BigDecimal("9999999.99");
 
     private final QuoteRequestRepository quoteRequestRepository;
     private final QuoteRequestRecipientRepository recipientRepository;
@@ -70,6 +80,8 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
     private final ServiceOfferingRepository serviceOfferingRepository;
     private final BookingRepository bookingRepository;
     private final BookingStatusHistoryRepository bookingStatusHistoryRepository;
+    private final ProviderTimeOffRepository providerTimeOffRepository;
+    private final FileStorageService fileStorageService;
     private final NotificationService notificationService;
     private final PostalCodeLookupService postalCodeLookupService;
     private final QuoteMapper quoteMapper;
@@ -92,6 +104,8 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
                 .city(request.getCity())
                 .postalCode(request.getPostalCode())
                 .scheduledAt(request.getScheduledAt())
+                .requiresOnsiteVisit(Boolean.TRUE.equals(request.getRequiresOnsiteVisit()))
+                .intakeAnswersJson(request.getIntakeAnswersJson())
                 .paymentMethod(request.getPaymentMethod())
                 .urgency(request.getUrgency())
                 .status(QuoteRequestStatus.ABIERTA)
@@ -116,10 +130,17 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
             recipientRepository.save(QuoteRequestRecipient.builder()
                     .quoteRequest(quoteRequest).provider(provider).declined(false)
                     .build());
+        }
+
+        QuoteRequest savedQr = quoteRequest;
+        String qrTitle = Boolean.TRUE.equals(savedQr.getRequiresOnsiteVisit())
+                ? "Nueva solicitud de cotizacion (requiere visita en sitio)"
+                : "Nueva solicitud de cotizacion";
+        for (ProviderProfile provider : chosen) {
             notificationService.notify(provider.getUser(), null, "QUOTE_REQUEST_CREATED",
-                    "Nueva solicitud de cotizacion",
-                    "Un cliente solicita \"" + category.getName() + "\" en " + quoteRequest.getCity() + ": " + truncate(request.getDescription()),
-                    "/prestador/cotizaciones/" + quoteRequest.getId());
+                    qrTitle,
+                    "Un cliente solicita \"" + category.getName() + "\" en " + savedQr.getCity() + ": " + truncate(request.getDescription()),
+                    "/prestador/cotizaciones/" + savedQr.getId());
         }
 
         return buildDetail(quoteRequest);
@@ -135,6 +156,11 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
      * o no se encontro en el catalogo), se cae a coincidencia de texto en la ciudad.
      */
     private List<ProviderProfile> selectRecipients(Long categoryId, String city, BigDecimal lat, BigDecimal lng) {
+        return selectCandidateProviders(categoryId, city, lat, lng, Set.of(), MAX_RECIPIENTS);
+    }
+
+    private List<ProviderProfile> selectCandidateProviders(
+            Long categoryId, String city, BigDecimal lat, BigDecimal lng, Set<Long> excludedProviderIds, int limit) {
         Sort recomendados = Sort.by(Sort.Direction.DESC, "isVerified")
                 .and(Sort.by(Sort.Direction.DESC, "averageRating"))
                 .and(Sort.by(Sort.Direction.DESC, "totalReviews"))
@@ -149,21 +175,38 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
             record Ranked(ProviderProfile provider, double distanceKm) {
             }
 
-            return providerProfileRepository.findAll(categorySpec).stream()
+            Specification<ProviderProfile> geoSpec = categorySpec.and(
+                    ProviderSpecifications.withinBoundingBox(GeoUtils.boundingBox(clientLat, clientLng, RADIUS_KM)));
+
+            return providerProfileRepository.findAll(geoSpec).stream()
+                    .filter(p -> p.getId() == null || !excludedProviderIds.contains(p.getId()))
                     .filter(p -> p.getLatitude() != null && p.getLongitude() != null)
                     .map(p -> new Ranked(p, GeoUtils.distanceKm(clientLat, clientLng,
                             p.getLatitude().doubleValue(), p.getLongitude().doubleValue())))
                     .filter(r -> r.distanceKm() <= RADIUS_KM)
                     .sorted(Comparator.comparingDouble(Ranked::distanceKm))
                     .map(Ranked::provider)
-                    .limit(MAX_RECIPIENTS)
+                    .limit(limit)
                     .toList();
         }
 
         Specification<ProviderProfile> citySpec = ProviderSpecifications.search(
                 categoryId, null, city, null, null, null, null, null, null, null, null, null);
-        return providerProfileRepository.findAll(citySpec, PageRequest.of(0, MAX_RECIPIENTS, recomendados))
-                .getContent();
+        return providerProfileRepository.findAll(citySpec, PageRequest.of(0, limit + excludedProviderIds.size(), recomendados))
+                .getContent().stream()
+                .filter(p -> p.getId() == null || !excludedProviderIds.contains(p.getId()))
+                .limit(limit)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public QuoteRequestDetailResponse uploadReferenceImage(Long id, MultipartFile file) {
+        QuoteRequest quoteRequest = findOwnedByClient(id);
+        quoteRequest.setReferenceImageUrl(fileStorageService.store(file, "bookings"));
+        quoteRequest.setUpdatedBy(currentUser());
+        quoteRequest = quoteRequestRepository.save(quoteRequest);
+        return buildDetail(quoteRequest);
     }
 
     @Override
@@ -191,6 +234,20 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
         quoteRequest.setStatus(QuoteRequestStatus.EXPIRADA);
         quoteRequest.setUpdatedBy(currentUser());
         quoteRequestRepository.save(quoteRequest);
+
+        List<QuoteRequestRecipient> recipients = recipientRepository.findByQuoteRequest_IdOrderByCreatedAtAsc(id);
+        for (QuoteRequestRecipient rec : recipients) {
+            if (!Boolean.TRUE.equals(rec.getDeclined()) && rec.getProvider() != null && rec.getProvider().getUser() != null) {
+                notificationService.notify(
+                        rec.getProvider().getUser(),
+                        null,
+                        "QUOTE_REQUEST_CANCELLED",
+                        "Solicitud de cotizacion cancelada",
+                        "El cliente cancelo la solicitud de \"" + quoteRequest.getCategory().getName() + "\" en " + quoteRequest.getCity(),
+                        "/prestador/cotizaciones/" + id
+                );
+            }
+        }
         return buildDetail(quoteRequest);
     }
 
@@ -208,9 +265,41 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
         }
 
         ProviderProfile provider = chosen.getProvider();
+        LocalDateTime requestedStart = chosen.getAvailableAt();
+        LocalDateTime computedEndAt = BookingServiceImpl.computeScheduledEndAt(
+                chosen.getServiceOffering(),
+                requestedStart,
+                Boolean.TRUE.equals(quoteRequest.getRequiresOnsiteVisit()));
+
         if (bookingRepository.existsByProvider_IdAndScheduledAtAndStatusNotIn(
-                provider.getId(), chosen.getAvailableAt(), BookingStatus.SLOT_RELEASED)) {
+                provider.getId(), requestedStart, BookingStatus.SLOT_RELEASED)) {
             throw new BusinessException("El prestador ya tiene una visita agendada en ese horario. Pidele que actualice su disponibilidad.");
+        }
+
+        List<Booking> nearbyBookings = bookingRepository.findByProvider_IdAndScheduledAtBetweenAndStatusNotInOrderByScheduledAtAsc(
+                provider.getId(),
+                requestedStart.minusDays(1),
+                computedEndAt.plusDays(1),
+                BookingStatus.SLOT_RELEASED
+        );
+        if (nearbyBookings != null) {
+            for (Booking existing : nearbyBookings) {
+                if (existing.getScheduledAt() == null) continue;
+                LocalDateTime existingStart = existing.getScheduledAt();
+                LocalDateTime existingEnd = existing.getScheduledEndAt() != null
+                        ? existing.getScheduledEndAt()
+                        : existingStart.plusMinutes(120);
+                if (existingStart.isBefore(computedEndAt) && existingEnd.isAfter(requestedStart)) {
+                    throw new BusinessException("El horario ofrecido por el prestador ahora se traslapa con otro servicio en su agenda ("
+                            + existingStart.toLocalTime() + " a " + existingEnd.toLocalTime() + ").");
+                }
+            }
+        }
+
+        if (providerTimeOffRepository != null
+                && providerTimeOffRepository.existsByProvider_IdAndStartAtLessThanAndEndAtGreaterThan(
+                        provider.getId(), computedEndAt, requestedStart)) {
+            throw new BusinessException("El prestador tiene bloqueado ese horario en su agenda.");
         }
 
         Booking booking = Booking.builder()
@@ -219,10 +308,18 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
                 .provider(provider)
                 .service(chosen.getServiceOffering())
                 .agreedPrice(chosen.getPrice())
+                .quoteTotal(chosen.getPrice())
+                .quoteNote(chosen.getNote())
+                .quoteSentAt(chosen.getCreatedAt())
                 .description(quoteRequest.getDescription())
                 .addressLine(quoteRequest.getAddressLine())
                 .city(quoteRequest.getCity())
-                .scheduledAt(chosen.getAvailableAt())
+                .requiresOnsiteVisit(Boolean.TRUE.equals(quoteRequest.getRequiresOnsiteVisit()))
+                .onsiteVisitProposedBy(Boolean.TRUE.equals(quoteRequest.getRequiresOnsiteVisit()) ? "CLIENT" : null)
+                .intakeAnswersJson(quoteRequest.getIntakeAnswersJson())
+                .referenceImageUrl(quoteRequest.getReferenceImageUrl())
+                .scheduledAt(requestedStart)
+                .scheduledEndAt(computedEndAt)
                 .status(BookingStatus.SOLICITADO)
                 .paymentMethod(quoteRequest.getPaymentMethod())
                 .urgency(quoteRequest.getUrgency())
@@ -238,13 +335,10 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
         chosen.setStatus(QuoteStatus.ELEGIDA);
         quoteRepository.save(chosen);
 
-        for (Quote other : quoteRepository.findByQuoteRequest_IdAndStatus(id, QuoteStatus.ENVIADA)) {
+        List<Quote> discardedQuotes = quoteRepository.findByQuoteRequest_IdAndStatus(id, QuoteStatus.ENVIADA);
+        for (Quote other : discardedQuotes) {
             other.setStatus(QuoteStatus.DESCARTADA);
             quoteRepository.save(other);
-            notificationService.notify(other.getProvider().getUser(), booking, "QUOTE_DISCARDED",
-                    "El cliente eligio a otro prestador",
-                    "Tu cotizacion para \"" + quoteRequest.getCategory().getName() + "\" no fue seleccionada esta vez",
-                    "/prestador/cotizaciones/" + id);
         }
 
         quoteRequest.setStatus(QuoteRequestStatus.CERRADA);
@@ -252,10 +346,17 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
         quoteRequest.setUpdatedBy(currentUser());
         quoteRequestRepository.save(quoteRequest);
 
-        notificationService.notify(provider.getUser(), booking, "QUOTE_CHOSEN",
+        Booking savedBooking = booking;
+        for (Quote other : discardedQuotes) {
+            notificationService.notify(other.getProvider().getUser(), savedBooking, "QUOTE_DISCARDED",
+                    "El cliente eligio a otro prestador",
+                    "Tu cotizacion para \"" + quoteRequest.getCategory().getName() + "\" no fue seleccionada esta vez",
+                    "/prestador/cotizaciones/" + id);
+        }
+        notificationService.notify(provider.getUser(), savedBooking, "QUOTE_CHOSEN",
                 "¡Tu cotizacion fue elegida!",
-                "El cliente eligio tu cotizacion (folio " + booking.getFolio() + "). Revisa la nueva contratacion.",
-                "/prestador/contrataciones/" + booking.getId());
+                "El cliente eligio tu cotizacion (folio " + savedBooking.getFolio() + "). Revisa la nueva contratacion.",
+                "/prestador/contrataciones/" + savedBooking.getId());
 
         return bookingMapper.toDetail(booking, List.of(), List.of(history), null, null);
     }
@@ -320,6 +421,24 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
             throw new BusinessException("Ya enviaste una cotizacion para esta solicitud");
         }
 
+        BigDecimal price = request.getPrice();
+        if (price == null) {
+            throw new BusinessException("El precio de la cotizacion es obligatorio");
+        }
+        if (price.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessException("El precio de la cotizacion no puede ser negativo");
+        }
+        if (price.compareTo(MIN_QUOTE_PRICE) < 0) {
+            throw new BusinessException("El precio de la cotizacion debe ser mayor a $0.00 MXN");
+        }
+        if (price.compareTo(MAX_QUOTE_PRICE) > 0) {
+            throw new BusinessException("El precio de la cotizacion excede el limite permitido ($9,999,999.99 MXN)");
+        }
+        if (price.stripTrailingZeros().scale() > 2) {
+            throw new BusinessException("El precio de la cotizacion solo permite hasta 2 decimales");
+        }
+        BigDecimal normalizedPrice = price.setScale(2, RoundingMode.HALF_UP);
+
         ServiceOffering service = serviceOfferingRepository.findByIdAndProvider_Id(request.getServiceOfferingId(), provider.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Servicio no encontrado: " + request.getServiceOfferingId()));
         if (!service.getCategory().getId().equals(quoteRequest.getCategory().getId())) {
@@ -328,13 +447,15 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
 
         Quote quote = quoteRepository.save(Quote.builder()
                 .quoteRequest(quoteRequest).provider(provider).serviceOffering(service)
-                .price(request.getPrice()).availableAt(request.getAvailableAt()).note(request.getNote())
+                .price(normalizedPrice).availableAt(request.getAvailableAt()).note(request.getNote())
+                .includesMaterials(request.getIncludesMaterials() == null ? Boolean.TRUE : request.getIncludesMaterials())
                 .status(QuoteStatus.ENVIADA)
                 .build());
 
-        notificationService.notify(quoteRequest.getClient(), null, "QUOTE_RECEIVED",
+        notificationService.notify(
+                quoteRequest.getClient(), null, "QUOTE_RECEIVED",
                 "Nueva cotizacion recibida",
-                provider.getBusinessName() + " te envio una cotizacion de " + request.getPrice(),
+                provider.getBusinessName() + " te envio una cotizacion de " + normalizedPrice,
                 "/cotizaciones/" + id);
 
         return quoteMapper.toProviderDetail(quoteRequest, false, quoteMapper.toQuoteResponse(quote));
@@ -350,7 +471,54 @@ public class QuoteRequestServiceImpl implements QuoteRequestService {
         }
         recipient.setDeclined(true);
         recipientRepository.save(recipient);
-        return quoteMapper.toProviderDetail(recipient.getQuoteRequest(), true, null);
+
+        QuoteRequest quoteRequest = recipient.getQuoteRequest();
+        if (quoteRequest.getStatus() == QuoteRequestStatus.ABIERTA) {
+            replenishDeclinedRecipient(quoteRequest);
+        }
+
+        return quoteMapper.toProviderDetail(quoteRequest, true, null);
+    }
+
+    /**
+     * Relevo automatico (Auto-Replenish): cuando uno de los prestadores invitados declina la
+     * solicitud abierta, busca al siguiente prestador mejor calificado dentro del radio de 50 km
+     * que aun no haya sido invitado y le envia la solicitud para mantener hasta MAX_RECIPIENTS.
+     */
+    private void replenishDeclinedRecipient(QuoteRequest quoteRequest) {
+        List<QuoteRequestRecipient> existing = recipientRepository.findByQuoteRequest_IdOrderByCreatedAtAsc(quoteRequest.getId());
+        Set<Long> alreadyInvitedIds = existing.stream()
+                .map(r -> r.getProvider().getId())
+                .collect(Collectors.toSet());
+
+        List<ProviderProfile> replacements = selectCandidateProviders(
+                quoteRequest.getCategory().getId(),
+                quoteRequest.getCity(),
+                quoteRequest.getLatitude(),
+                quoteRequest.getLongitude(),
+                alreadyInvitedIds,
+                1
+        );
+
+        for (ProviderProfile nextProvider : replacements) {
+            recipientRepository.save(QuoteRequestRecipient.builder()
+                    .quoteRequest(quoteRequest)
+                    .provider(nextProvider)
+                    .declined(false)
+                    .build());
+
+            String qrTitle = Boolean.TRUE.equals(quoteRequest.getRequiresOnsiteVisit())
+                    ? "Nueva solicitud de cotizacion (requiere visita en sitio)"
+                    : "Nueva solicitud de cotizacion";
+            notificationService.notify(
+                    nextProvider.getUser(),
+                    null,
+                    "QUOTE_REQUEST_CREATED",
+                    qrTitle,
+                    "Un cliente solicita \"" + quoteRequest.getCategory().getName() + "\" en "
+                            + quoteRequest.getCity() + ": " + truncate(quoteRequest.getDescription()),
+                    "/prestador/cotizaciones/" + quoteRequest.getId());
+        }
     }
 
     // ── Helpers ──────────────────────────────────────────────────

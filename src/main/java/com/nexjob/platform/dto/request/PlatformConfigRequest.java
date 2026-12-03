@@ -1,7 +1,11 @@
 package com.nexjob.platform.dto.request;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
+
+import java.math.BigDecimal;
 
 @Data
 public class PlatformConfigRequest {
@@ -21,4 +25,11 @@ public class PlatformConfigRequest {
 
     private String welcomeMessage;
     private String footerText;
+
+    @DecimalMin(value = "0.00", message = "La comision no puede ser negativa")
+    @DecimalMax(value = "50.00", message = "La comision no puede superar el 50%")
+    private BigDecimal commissionPercent;
+
+    @DecimalMin(value = "0.00", message = "El costo de visita tecnica no puede ser negativo")
+    private BigDecimal onsiteVisitFee;
 }

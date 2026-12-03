@@ -33,4 +33,9 @@ public class ProviderProfileRequest {
     private ServiceDays serviceDays;
 
     private ServiceHours serviceHours;
+
+    @Pattern(regexp = "^$|\\d{18}", message = "La CLABE interbancaria debe tener exactamente 18 digitos numericos")
+    private String clabe;
+
+    private String bankName;
 }

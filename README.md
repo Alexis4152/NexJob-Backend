@@ -1,50 +1,65 @@
 # NexJob Backend
 
-API REST (Spring Boot 3.2.5 + Java 17 + PostgreSQL + JWT) para una plataforma que conecta
+API REST (Spring Boot 3.2.5 + Java 17 + PostgreSQL + JWT) para la plataforma que conecta
 clientes con prestadores de servicio (carpinteros, plomeros, electricistas, etc.).
 
 ## Requisitos
 
 - Java 17
-- Maven (o usa el wrapper si lo agregas con `mvn -N io.takari:maven:wrapper`)
-- PostgreSQL 14+
+- Maven
+- PostgreSQL 14+ (local o via Docker Compose)
 
-## 1. Crear la base de datos
+## 1. Base de datos (Opción A: Docker Compose rápido)
 
-Crea manualmente una base de datos vacia llamada `nexjob` en tu PostgreSQL local:
+Desde la carpeta raíz del proyecto (`NexJob/`), levanta PostgreSQL 16 preconfigurado:
+
+```bash
+docker compose up -d
+```
+
+## 1. Base de datos (Opción B: PostgreSQL local)
+
+Crea manualmente una base de datos llamada `nexjob` en tu PostgreSQL local:
 
 ```sql
 CREATE DATABASE nexjob;
 ```
 
-Luego ejecuta el script de inicializacion (crea las tablas y carga datos demo, es
-idempotente por lo que se puede re-ejecutar sin duplicar nada):
+Al arrancar el backend, `DatabaseSchemaInitializer` ejecuta automáticamente `db/init.sql` (que consolida el esquema base, datos semilla y las 26 migraciones de forma idempotente). Si prefieres ejecutarlo manualmente:
 
 ```bash
 psql -U postgres -d nexjob -f db/init.sql
 ```
 
-(`db/01_schema.sql` y `db/02_seed.sql` son las mismas piezas por separado, por si prefieres
-correrlas una por una.)
-
-## 2. Configurar variables de entorno (opcional)
-
-Por default `application.properties` usa:
-
-- `DB_URL=jdbc:postgresql://localhost:5432/nexjob`, usuario `postgres`, password `admin`
-- Puerto del backend: `8082`
-- CORS permitido para `http://localhost:5175` (el frontend en dev)
-
-Sobreescribe con variables de entorno (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`,
-`APP_JWT_SECRET`, `APP_CORS_ALLOWED_ORIGINS`, etc.) segun tu entorno.
-
-## 3. Levantar el backend
+*(Opcional)* Para cargar el catálogo de códigos postales de México (144,655 registros de SEPOMEX/GeoNames):
 
 ```bash
-mvn spring-boot:run
+psql -U postgres -d nexjob -f db/06_postal_codes.sql
 ```
 
-## Cuentas demo (password para todas: ver detalle abajo)
+## 2. Variables de entorno (opcional)
+
+Por defecto `application.properties` usa:
+
+- `DB_URL=jdbc:postgresql://localhost:5432/nexjob`
+- `DB_USERNAME=postgres`
+- `DB_PASSWORD=12345`
+- Puerto del backend: `8082`
+- CORS permitido: `http://localhost:5175,http://localhost:3000`
+
+Puedes sobreescribir con variables de entorno (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `APP_JWT_SECRET`, `APP_CORS_ALLOWED_ORIGINS`, etc.).
+
+## 3. Levantar el backend y ejecutar pruebas
+
+```bash
+# Levantar servidor en http://localhost:8082
+mvn spring-boot:run
+
+# Ejecutar suite de pruebas unitarias (JUnit 5 + Mockito + AssertJ)
+mvn test
+```
+
+## Cuentas demo
 
 | Rol       | Correo                     | Password      |
 |-----------|----------------------------|---------------|
@@ -55,14 +70,15 @@ mvn spring-boot:run
 | PROVIDER  | electricidad@demo.com      | Cliente123!   |
 | PROVIDER  | limpieza@demo.com          | Cliente123!   |
 
-## Modulos principales
+## Módulos principales
 
-- Registro de clientes (`/api/auth/register`) y de prestadores (`/api/auth/register-provider`)
-- Catalogo publico de categorias y busqueda de prestadores con filtros (`/api/public/**`)
-- Contratacion de un servicio con fecha de visita y metodo de pago (`/api/bookings`)
-- Tablero Kanban del prestador para mover sus trabajos de estado (`/api/provider/bookings`)
-- Subida de evidencias del servicio realizado y liberacion de pago por el cliente
-- Resenas y calificacion del prestador
-- Modulo de ayuda / reporte de problemas (`/api/support/tickets`)
-- Panel de administracion: categorias, prestadores, clientes, contrataciones, soporte y
-  configuracion de la plataforma (`/api/admin/**`)
+- Registro de clientes (`/api/auth/register`), de prestadores (`/api/auth/register-provider`) y login protegido con Rate Limiting (`/api/auth/login`)
+- Catálogo público de categorías y búsqueda de prestadores con filtros y geolocalización (`/api/public/**`)
+- Contratación de servicios de precio fijo/por hora o bajo cotización (`/api/bookings`)
+- Solicitudes abiertas de cotización a múltiples prestadores cercanos (`/api/quote-requests`)
+- Chat interno por contratación con filtro Anti-Bypass (`/api/bookings/{id}/messages`)
+- Tablero Kanban del prestador y calendario de disponibilidad (`/api/provider/bookings`)
+- Verificación de identidad KYC México (CURP, INE frente/reverso, comprobante) con URLs pre-firmadas HMAC-SHA256 y Gafete Digital de Seguridad con PIN de visita
+- Subida de evidencias con validación de *magic bytes* y liberación de pago por el cliente
+- Reseñas y calificación del prestador
+- Módulo de ayuda / soporte (`/api/support/tickets`) y panel de administración (`/api/admin/**`)

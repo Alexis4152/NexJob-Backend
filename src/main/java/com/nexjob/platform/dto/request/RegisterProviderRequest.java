@@ -1,5 +1,6 @@
 package com.nexjob.platform.dto.request;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
@@ -25,6 +26,8 @@ public class RegisterProviderRequest {
     @NotBlank(message = "La contrasena es obligatoria")
     @Size(min = 8, message = "La contrasena debe tener al menos 8 caracteres")
     private String password;
+
+    private String confirmPassword;
 
     @NotBlank(message = "El nombre es obligatorio")
     private String firstName;
@@ -53,4 +56,9 @@ public class RegisterProviderRequest {
 
     @NotEmpty(message = "Selecciona al menos una categoria de servicio")
     private List<Long> categoryIds;
+
+    @AssertTrue(message = "Las contrasenas no coinciden")
+    public boolean isPasswordConfirmed() {
+        return confirmPassword == null || (password != null && password.equals(confirmPassword));
+    }
 }

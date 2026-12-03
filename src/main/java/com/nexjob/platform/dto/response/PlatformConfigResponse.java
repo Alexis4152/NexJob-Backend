@@ -1,19 +1,20 @@
 package com.nexjob.platform.dto.response;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
 
-@Data @Builder @NoArgsConstructor @AllArgsConstructor
-public class PlatformConfigResponse {
-    private String platformName;
-    private String legalName;
-    private String contactEmail;
-    private String contactPhone;
-    private String logoUrl;
-    private String primaryColor;
-    private String secondaryColor;
-    private String welcomeMessage;
-    private String footerText;
-}
+import java.math.BigDecimal;
+
+@Builder
+public record PlatformConfigResponse(
+        String platformName,
+        String legalName,
+        String contactEmail,
+        String contactPhone,
+        String logoUrl,
+        String primaryColor,
+        String secondaryColor,
+        String welcomeMessage,
+        String footerText,
+        BigDecimal commissionPercent,
+        BigDecimal onsiteVisitFee
+) {}

@@ -56,6 +56,11 @@ public class AuthServiceImpl implements AuthService {
     private static final String RESET_CODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    // Limites contra fuerza bruta en login.
+    private static final int MAX_LOGIN_ATTEMPTS_PER_EMAIL = 8;
+    private static final int MAX_LOGIN_ATTEMPTS_PER_IP = 25;
+    private static final Duration LOGIN_ATTEMPT_WINDOW = Duration.ofMinutes(15);
+
     // Cuantos codigos puede pedir el mismo correo por hora (independiente de si existe o no,
     // para no filtrar existencia de cuentas por la diferencia de comportamiento).
     private static final int MAX_CODE_REQUESTS_PER_EMAIL = 3;
@@ -84,6 +89,9 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public LoginResponse register(RegisterRequest request) {
+        if (request.getConfirmPassword() != null && !request.getConfirmPassword().equals(request.getPassword())) {
+            throw new BusinessException("Las contrasenas no coinciden");
+        }
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new DuplicateResourceException("Ya existe una cuenta con ese correo");
         }
@@ -108,6 +116,9 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public LoginResponse registerProvider(RegisterProviderRequest request) {
+        if (request.getConfirmPassword() != null && !request.getConfirmPassword().equals(request.getPassword())) {
+            throw new BusinessException("Las contrasenas no coinciden");
+        }
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new DuplicateResourceException("Ya existe una cuenta con ese correo");
         }
@@ -149,11 +160,21 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public LoginResponse login(LoginRequest request) {
+    public LoginResponse login(LoginRequest request, String clientIp) {
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        String emailKey = "login:email:" + normalizedEmail;
+        String ipKey = "login:ip:" + clientIp;
+
+        if (!rateLimiter.tryAcquire(ipKey, MAX_LOGIN_ATTEMPTS_PER_IP, LOGIN_ATTEMPT_WINDOW)
+                || !rateLimiter.tryAcquire(emailKey, MAX_LOGIN_ATTEMPTS_PER_EMAIL, LOGIN_ATTEMPT_WINDOW)) {
+            throw new BusinessException("Demasiados intentos de inicio de sesion. Intenta de nuevo en unos minutos");
+        }
+
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword()));
         User user = (User) authentication.getPrincipal();
 
+        rateLimiter.reset(emailKey);
         String token = jwtTokenProvider.generateToken(user);
         return LoginResponse.builder().token(token).user(userMapper.toResponse(user)).build();
     }
@@ -168,8 +189,19 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public LoginResponse refresh() {
         User user = getCurrentUser();
+        return issueTokenForUser(user);
+    }
+
+    @Override
+    public LoginResponse issueTokenForUser(User user) {
         String token = jwtTokenProvider.generateToken(user);
         return LoginResponse.builder().token(token).user(userMapper.toResponse(user)).build();
+    }
+
+    @Override
+    public User findUserByEmail(String email) {
+        return userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
     }
 
     @Override

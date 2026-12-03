@@ -1,5 +1,6 @@
 package com.nexjob.platform.entity;
 
+import com.nexjob.platform.security.SmtpPasswordCryptoConverter;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -32,6 +33,7 @@ public class EmailConfig {
     @Column(name = "smtp_username", length = 150)
     private String smtpUsername;
 
+    @Convert(converter = SmtpPasswordCryptoConverter.class)
     @Column(name = "smtp_password", length = 255)
     private String smtpPassword;
 

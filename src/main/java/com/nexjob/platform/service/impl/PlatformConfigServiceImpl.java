@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
+
 @Service
 @RequiredArgsConstructor
 public class PlatformConfigServiceImpl implements PlatformConfigService {
@@ -39,6 +41,16 @@ public class PlatformConfigServiceImpl implements PlatformConfigService {
         config.setSecondaryColor(request.getSecondaryColor());
         config.setWelcomeMessage(request.getWelcomeMessage());
         config.setFooterText(request.getFooterText());
+        if (request.getCommissionPercent() != null) {
+            config.setCommissionPercent(request.getCommissionPercent());
+        } else if (config.getCommissionPercent() == null) {
+            config.setCommissionPercent(new BigDecimal("12.00"));
+        }
+        if (request.getOnsiteVisitFee() != null) {
+            config.setOnsiteVisitFee(request.getOnsiteVisitFee());
+        } else if (config.getOnsiteVisitFee() == null) {
+            config.setOnsiteVisitFee(new BigDecimal("200.00"));
+        }
         config.setUpdatedBy(SecurityUtils.getCurrentUserOrNull());
         return mapper.toResponse(platformConfigRepository.save(config));
     }

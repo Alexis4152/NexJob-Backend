@@ -1,13 +1,10 @@
 package com.nexjob.platform.dto.response;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
 
-@Data @Builder @NoArgsConstructor @AllArgsConstructor
-public class ServiceImageResponse {
-    private Long id;
-    private String url;
-    private Integer sortOrder;
-}
+@Builder
+public record ServiceImageResponse(
+        Long id,
+        String url,
+        Integer sortOrder
+) {}

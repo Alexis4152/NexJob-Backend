@@ -23,6 +23,8 @@ public class ServiceOfferingResponse {
     private List<CategoryIntakeFieldResponse> categoryIntakeFields;
     private String title;
     private String description;
+    private String includesDescription;
+    private String excludesDescription;
     private BigDecimal price;
     private String priceType;
     private Integer estimatedDurationValue;

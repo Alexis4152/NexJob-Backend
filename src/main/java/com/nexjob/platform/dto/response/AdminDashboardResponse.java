@@ -16,4 +16,6 @@ public class AdminDashboardResponse {
     private long bookingsCompleted;
     private long openSupportTickets;
     private BigDecimal totalPaymentsReleased;
+    private BigDecimal totalPlatformCommissions;
+    private BigDecimal totalProviderNetReleased;
 }

@@ -11,6 +11,7 @@ import com.nexjob.platform.mapper.SupportTicketMapper;
 import com.nexjob.platform.repository.SupportTicketRepository;
 import com.nexjob.platform.security.SecurityUtils;
 import com.nexjob.platform.service.EmailService;
+import com.nexjob.platform.service.NotificationService;
 import com.nexjob.platform.service.SupportTicketService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -26,6 +27,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
 
     private final SupportTicketRepository supportTicketRepository;
     private final EmailService emailService;
+    private final NotificationService notificationService;
     private final SupportTicketMapper mapper;
 
     @Override
@@ -50,6 +52,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Page<SupportTicketResponse> getMine(Pageable pageable) {
         User user = SecurityUtils.getCurrentUserOrNull();
         if (user == null) {
@@ -59,6 +62,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Page<SupportTicketResponse> adminList(TicketStatus status, Pageable pageable) {
         Page<SupportTicket> page = status == null
                 ? supportTicketRepository.findAllByOrderByCreatedAtDesc(pageable)
@@ -77,6 +81,23 @@ public class SupportTicketServiceImpl implements SupportTicketService {
             ticket.setResolvedAt(LocalDateTime.now());
             ticket.setResolvedBy(SecurityUtils.getCurrentUserOrNull());
         }
-        return mapper.toResponse(supportTicketRepository.save(ticket));
+        SupportTicket saved = supportTicketRepository.save(ticket);
+        if (saved.getUser() != null && notificationService != null) {
+            String responsePreview = request.getAdminResponse() != null && !request.getAdminResponse().isBlank()
+                    ? request.getAdminResponse().trim()
+                    : "El estado de tu ticket cambio a " + request.getStatus();
+            String link = saved.getBooking() != null
+                    ? "/mis-contrataciones/" + saved.getBooking().getId()
+                    : "/ayuda";
+            notificationService.notify(
+                    saved.getUser(),
+                    saved.getBooking(),
+                    "SUPPORT_TICKET_UPDATED",
+                    "Respuesta de Soporte NexJob (TCK-" + saved.getId() + ")",
+                    responsePreview,
+                    link
+            );
+        }
+        return mapper.toResponse(saved);
     }
 }

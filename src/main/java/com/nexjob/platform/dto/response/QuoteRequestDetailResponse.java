@@ -18,6 +18,9 @@ public class QuoteRequestDetailResponse {
     private String addressLine;
     private String city;
     private LocalDateTime scheduledAt;
+    private Boolean requiresOnsiteVisit;
+    private String intakeAnswersJson;
+    private String referenceImageUrl;
     private String paymentMethod;
     private String urgency;
     private String status;

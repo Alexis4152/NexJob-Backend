@@ -42,6 +42,10 @@ public class Quote {
     @Column(length = 500)
     private String note;
 
+    @Column(name = "includes_materials", nullable = false)
+    @Builder.Default
+    private Boolean includesMaterials = true;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default

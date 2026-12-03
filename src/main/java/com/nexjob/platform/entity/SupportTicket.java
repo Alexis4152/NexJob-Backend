@@ -12,7 +12,7 @@ import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-/** Modulo de ayuda: reporte de un problema, queja o sugerencia sobre la plataforma. */
+/** Modulo de ayuda: reporte de un problema, queja, disputa en custodia o sugerencia sobre la plataforma. */
 @Entity
 @Table(name = "support_tickets")
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
@@ -24,6 +24,10 @@ public class SupportTicket {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
     private User user;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "booking_id")
+    private Booking booking;
 
     @Column(name = "contact_email", nullable = false, length = 150)
     private String contactEmail;

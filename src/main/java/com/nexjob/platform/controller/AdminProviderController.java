@@ -2,6 +2,7 @@ package com.nexjob.platform.controller;
 
 import com.nexjob.platform.dto.ApiResponse;
 import com.nexjob.platform.dto.PageResponse;
+import com.nexjob.platform.dto.request.KycReviewRequest;
 import com.nexjob.platform.dto.request.StatusToggleRequest;
 import com.nexjob.platform.dto.response.ProviderSelfResponse;
 import com.nexjob.platform.service.ProviderService;
@@ -23,6 +24,14 @@ public class AdminProviderController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(PageResponse.of(providerService.adminList(q, PageRequest.of(page, size))));
+    }
+
+    @PostMapping("/{id}/kyc-review")
+    public ApiResponse<ProviderSelfResponse> reviewKyc(@PathVariable Long id, @Valid @RequestBody KycReviewRequest request) {
+        String msg = Boolean.TRUE.equals(request.approved())
+                ? "Expediente KYC aprobado e identidad verificada"
+                : "Expediente KYC rechazado y notificado al prestador";
+        return ApiResponse.ok(providerService.adminReviewKyc(id, request), msg);
     }
 
     @PatchMapping("/{id}/verified")

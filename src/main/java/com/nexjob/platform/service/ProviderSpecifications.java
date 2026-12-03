@@ -5,6 +5,7 @@ import com.nexjob.platform.entity.ProviderProfile;
 import com.nexjob.platform.entity.ServiceImage;
 import com.nexjob.platform.entity.ServiceOffering;
 import com.nexjob.platform.enums.BookingStatus;
+import com.nexjob.platform.util.GeoUtils;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
@@ -21,6 +22,19 @@ import java.util.List;
 public final class ProviderSpecifications {
 
     private ProviderSpecifications() {
+    }
+
+    /**
+     * Pre-filtra en SQL a los prestadores cuyas coordenadas caen dentro del BoundingBox,
+     * aprovechando el indice compuesto {@code idx_provider_profiles_lat_lng}.
+     */
+    public static Specification<ProviderProfile> withinBoundingBox(GeoUtils.BoundingBox box) {
+        return (root, query, cb) -> cb.and(
+                cb.isNotNull(root.get("latitude")),
+                cb.isNotNull(root.get("longitude")),
+                cb.between(root.get("latitude"), box.minLat(), box.maxLat()),
+                cb.between(root.get("longitude"), box.minLng(), box.maxLng())
+        );
     }
 
     public static Specification<ProviderProfile> search(Long categoryId, String keyword, String city, BigDecimal minRating,

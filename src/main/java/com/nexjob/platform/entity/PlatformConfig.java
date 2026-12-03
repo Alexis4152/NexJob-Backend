@@ -8,9 +8,10 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** Fila unica con la configuracion de marca/contacto de la plataforma, editable por el ADMIN. */
+/** Fila unica con la configuracion de marca, contacto y comision financiera de la plataforma, editable por el ADMIN. */
 @Entity
 @Table(name = "platform_config")
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
@@ -45,6 +46,14 @@ public class PlatformConfig {
 
     @Column(name = "footer_text", length = 500)
     private String footerText;
+
+    @Column(name = "commission_percent", nullable = false, precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal commissionPercent = new BigDecimal("12.00");
+
+    @Column(name = "onsite_visit_fee", nullable = false, precision = 12, scale = 2)
+    @Builder.Default
+    private BigDecimal onsiteVisitFee = new BigDecimal("200.00");
 
     @UpdateTimestamp
     @Column(name = "updated_at")

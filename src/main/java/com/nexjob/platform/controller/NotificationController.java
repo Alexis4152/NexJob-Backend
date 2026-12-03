@@ -6,15 +6,22 @@ import com.nexjob.platform.dto.response.NotificationResponse;
 import com.nexjob.platform.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** Avisos in-app del usuario autenticado (cliente o prestador) sobre sus contrataciones. */
+/** Avisos in-app y stream en tiempo real (SSE) del usuario autenticado sobre sus contrataciones. */
 @RestController
 @RequestMapping("/api/notifications")
 @RequiredArgsConstructor
 public class NotificationController {
 
     private final NotificationService notificationService;
+
+    @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream() {
+        return notificationService.subscribe();
+    }
 
     @GetMapping
     public ApiResponse<PageResponse<NotificationResponse>> list(

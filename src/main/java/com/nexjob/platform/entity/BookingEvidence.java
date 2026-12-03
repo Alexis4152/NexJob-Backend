@@ -1,5 +1,6 @@
 package com.nexjob.platform.entity;
 
+import com.nexjob.platform.enums.EvidenceStage;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -28,6 +29,11 @@ public class BookingEvidence {
 
     @Column(length = 500)
     private String description;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "stage", length = 20)
+    @Builder.Default
+    private EvidenceStage stage = EvidenceStage.DESPUES;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_user_id")

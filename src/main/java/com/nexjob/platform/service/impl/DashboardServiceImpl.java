@@ -34,6 +34,8 @@ public class DashboardServiceImpl implements DashboardService {
                 .bookingsCompleted(bookingRepository.countByStatus(BookingStatus.APROBADO))
                 .openSupportTickets(supportTicketRepository.countByStatusIn(List.of(TicketStatus.ABIERTO, TicketStatus.EN_REVISION)))
                 .totalPaymentsReleased(paymentRepository.sumAmountByStatus(PaymentStatus.LIBERADO))
+                .totalPlatformCommissions(paymentRepository.sumCommissionAmountByStatus(PaymentStatus.LIBERADO))
+                .totalProviderNetReleased(paymentRepository.sumProviderNetAmountByStatus(PaymentStatus.LIBERADO))
                 .build();
     }
 }

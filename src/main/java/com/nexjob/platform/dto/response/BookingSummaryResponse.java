@@ -21,5 +21,11 @@ public class BookingSummaryResponse {
     private String status;
     private String urgency;
     private LocalDateTime scheduledAt;
+    private LocalDateTime scheduledEndAt;
+    private LocalDateTime proposedScheduledAt;
+    private String rescheduleStatus;
+    private Boolean requiresOnsiteVisit;
+    private String onsiteVisitStatus;
+    private LocalDateTime onsiteVisitProposedAt;
     private LocalDateTime createdAt;
 }

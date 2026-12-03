@@ -1,6 +1,8 @@
 package com.nexjob.platform.entity;
 
 import com.nexjob.platform.enums.IntakeFieldType;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -14,7 +16,9 @@ import java.util.List;
  * {@code categories.intake_fields_json} (ver CategoryIntakeFieldsConverter).
  */
 @Data
+@Builder
 @NoArgsConstructor
+@AllArgsConstructor
 public class CategoryIntakeField {
     private String id;
     private String label;

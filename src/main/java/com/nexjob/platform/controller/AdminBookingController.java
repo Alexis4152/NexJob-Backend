@@ -2,10 +2,12 @@ package com.nexjob.platform.controller;
 
 import com.nexjob.platform.dto.ApiResponse;
 import com.nexjob.platform.dto.PageResponse;
+import com.nexjob.platform.dto.request.DisputeResolutionRequest;
 import com.nexjob.platform.dto.response.BookingDetailResponse;
 import com.nexjob.platform.dto.response.BookingSummaryResponse;
 import com.nexjob.platform.enums.BookingStatus;
 import com.nexjob.platform.service.BookingService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -37,5 +39,14 @@ public class AdminBookingController {
     @GetMapping("/{id}")
     public ApiResponse<BookingDetailResponse> detail(@PathVariable Long id) {
         return ApiResponse.ok(bookingService.adminGetDetail(id));
+    }
+
+    @PostMapping("/{id}/resolve-dispute")
+    public ApiResponse<BookingDetailResponse> resolveDispute(
+            @PathVariable Long id,
+            @Valid @RequestBody DisputeResolutionRequest request) {
+        return ApiResponse.ok(
+                bookingService.adminResolveDispute(id, request),
+                "Disputa resuelta y dictamen aplicado correctamente");
     }
 }

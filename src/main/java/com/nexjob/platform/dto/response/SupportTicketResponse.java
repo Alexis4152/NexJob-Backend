@@ -1,21 +1,20 @@
 package com.nexjob.platform.dto.response;
 
-import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 
-@Data @Builder @NoArgsConstructor @AllArgsConstructor
-public class SupportTicketResponse {
-    private Long id;
-    private String contactEmail;
-    private String subject;
-    private String category;
-    private String message;
-    private String status;
-    private String adminResponse;
-    private LocalDateTime createdAt;
-    private LocalDateTime resolvedAt;
-}
+@Builder
+public record SupportTicketResponse(
+        Long id,
+        Long bookingId,
+        String bookingFolio,
+        String contactEmail,
+        String subject,
+        String category,
+        String message,
+        String status,
+        String adminResponse,
+        LocalDateTime createdAt,
+        LocalDateTime resolvedAt
+) {}

@@ -40,4 +40,8 @@ public class QuoteRequestCreateRequest {
 
     @NotNull(message = "Indica que tan pronto necesitas el servicio")
     private BookingUrgency urgency;
+
+    private Boolean requiresOnsiteVisit;
+
+    private String intakeAnswersJson;
 }

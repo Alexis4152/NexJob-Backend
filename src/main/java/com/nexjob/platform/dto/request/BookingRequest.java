@@ -9,9 +9,8 @@ import java.time.LocalDateTime;
 
 /**
  * Solicitud de contratacion de un servicio. Direccion, ciudad y fecha de la visita son
- * obligatorias solo para servicios de precio fijo/por hora: para un servicio "a cotizar" no
- * existe visita que agendar todavia (ver BookingServiceImpl.create, que aplica esa validacion
- * segun el tipo de precio del servicio, no aqui, porque este DTO no conoce ese dato).
+ * obligatorias para servicios de precio fijo/por hora, o para servicios "a cotizar" cuando el
+ * cliente solicita una visita de levantamiento en sitio ({@code requiresOnsiteVisit = true}).
  */
 @Data
 public class BookingRequest {
@@ -26,6 +25,10 @@ public class BookingRequest {
     private String city;
 
     private LocalDateTime scheduledAt;
+
+    private Boolean requiresOnsiteVisit;
+
+    private String intakeAnswersJson;
 
     @NotNull(message = "El metodo de pago es obligatorio")
     private PaymentMethod paymentMethod;

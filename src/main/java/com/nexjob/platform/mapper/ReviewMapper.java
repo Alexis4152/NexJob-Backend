@@ -2,21 +2,15 @@ package com.nexjob.platform.mapper;
 
 import com.nexjob.platform.dto.response.ReviewResponse;
 import com.nexjob.platform.entity.Review;
-import org.springframework.stereotype.Component;
+import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 
-@Component
-public class ReviewMapper {
-    public ReviewResponse toResponse(Review r) {
-        return ReviewResponse.builder()
-                .id(r.getId())
-                .bookingId(r.getBooking().getId())
-                .serviceId(r.getBooking().getService().getId())
-                .serviceTitle(r.getBooking().getService().getTitle())
-                .clientFirstName(r.getClient().getFirstName())
-                .clientLastName(r.getClient().getLastName())
-                .rating(r.getRating())
-                .comment(r.getComment())
-                .createdAt(r.getCreatedAt())
-                .build();
-    }
+@Mapper(componentModel = "spring")
+public interface ReviewMapper {
+    @Mapping(target = "bookingId", source = "booking.id")
+    @Mapping(target = "serviceId", source = "booking.service.id")
+    @Mapping(target = "serviceTitle", source = "booking.service.title")
+    @Mapping(target = "clientFirstName", source = "client.firstName")
+    @Mapping(target = "clientLastName", source = "client.lastName")
+    ReviewResponse toResponse(Review r);
 }

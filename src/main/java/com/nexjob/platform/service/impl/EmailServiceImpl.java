@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.util.Properties;
@@ -16,19 +17,21 @@ import java.util.Properties;
 /**
  * Arma un {@link JavaMailSenderImpl} en cada envio a partir de la configuracion SMTP guardada
  * en la tabla {@code email_config} (administrada desde {@code /api/admin/email-config}), en
- * vez de una configuracion estatica en application.properties. Si el correo esta deshabilitado
- * o falla el envio, solo se registra en el log: nunca debe tronar el flujo de negocio que lo
- * dispara (crear un ticket, cambiar el estado de una contratacion, etc.).
+ * vez de una configuracion estatica en application.properties. Todos los envios se ejecutan de
+ * forma asincrona en el pool {@code mailTaskExecutor} con timeouts estrictos de red, de modo que
+ * nunca bloqueen el hilo HTTP ni hagan fallar la transaccion de negocio que los disparo.
  */
 @Service
 @RequiredArgsConstructor
 public class EmailServiceImpl implements EmailService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailServiceImpl.class);
+    private static final int SMTP_TIMEOUT_MS = 10_000;
 
     private final EmailConfigRepository emailConfigRepository;
 
     @Override
+    @Async("mailTaskExecutor")
     public void sendSupportTicketConfirmation(String toEmail, String subject, String folio) {
         send(toEmail, "Recibimos tu reporte - NexJob",
                 "Gracias por escribirnos. Tu ticket \"" + subject + "\" (folio " + folio + ") ya esta en revision. "
@@ -36,12 +39,14 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Override
+    @Async("mailTaskExecutor")
     public void sendBookingStatusNotification(String toEmail, String folio, String newStatus) {
         send(toEmail, "Actualizacion de tu contratacion " + folio + " - NexJob",
                 "El estado de tu contratacion " + folio + " cambio a: " + newStatus + ".");
     }
 
     @Override
+    @Async("mailTaskExecutor")
     public void sendPasswordResetEmail(String toEmail, String code) {
         send(toEmail, "Tu codigo para restablecer tu contrasena - NexJob",
                 "Recibimos una solicitud para restablecer tu contrasena. Ingresa este codigo en la pagina "
@@ -50,6 +55,7 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Override
+    @Async("mailTaskExecutor")
     public void sendEmailVerificationCode(String toEmail, String code) {
         send(toEmail, "Tu codigo de verificacion de correo - NexJob",
                 "Ingresa este codigo en NexJob para verificar tu correo electronico (valido por tiempo limitado):\n\n"
@@ -88,6 +94,9 @@ public class EmailServiceImpl implements EmailService {
         props.put("mail.transport.protocol", "smtp");
         props.put("mail.smtp.auth", "true");
         props.put("mail.smtp.starttls.enable", "true");
+        props.put("mail.smtp.connectiontimeout", String.valueOf(SMTP_TIMEOUT_MS));
+        props.put("mail.smtp.timeout", String.valueOf(SMTP_TIMEOUT_MS));
+        props.put("mail.smtp.writetimeout", String.valueOf(SMTP_TIMEOUT_MS));
         return sender;
     }
 }

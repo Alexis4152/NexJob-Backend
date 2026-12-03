@@ -56,13 +56,19 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public UserResponse updateMyProfile(UserUpdateRequest request) {
         User user = currentUser();
-        user.setFirstName(request.getFirstName());
-        user.setLastName(request.getLastName());
-        user.setPhone(request.getPhone());
-        user.setCity(request.getCity());
-        user.setPostalCode(request.getPostalCode());
-        user.setAge(request.getAge());
-        return userMapper.toResponse(userRepository.save(user));
+        user.setFirstName(request.getFirstName().trim());
+        user.setLastName(request.getLastName().trim());
+        if (request.getPhone() != null) {
+            user.setPhone(request.getPhone().trim());
+        }
+        if (request.getCity() != null) {
+            user.setCity(request.getCity().trim());
+        }
+        if (request.getPostalCode() != null) {
+            user.setPostalCode(request.getPostalCode().trim());
+        }
+        user.setAge(request.getAge() != null ? request.getAge() : user.getAge());
+        return userMapper.toResponse(userRepository.saveAndFlush(user));
     }
 
     @Override
@@ -70,10 +76,11 @@ public class UserServiceImpl implements UserService {
     public UserResponse updateMyPhoto(MultipartFile file) {
         User user = currentUser();
         user.setProfileImageUrl(fileStorageService.store(file, "users"));
-        return userMapper.toResponse(userRepository.save(user));
+        return userMapper.toResponse(userRepository.saveAndFlush(user));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Page<UserResponse> adminList(RoleName role, String q, Pageable pageable) {
         Page<User> page = (q == null || q.isBlank())
                 ? userRepository.findByRole_Name(role, pageable)
@@ -178,10 +185,11 @@ public class UserServiceImpl implements UserService {
     }
 
     private User currentUser() {
-        User user = SecurityUtils.getCurrentUserOrNull();
-        if (user == null) {
+        User principal = SecurityUtils.getCurrentUserOrNull();
+        if (principal == null) {
             throw new ResourceNotFoundException("No hay sesion activa");
         }
-        return user;
+        return userRepository.findById(principal.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado: " + principal.getId()));
     }
 }

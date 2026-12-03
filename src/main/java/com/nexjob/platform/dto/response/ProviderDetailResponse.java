@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 import java.util.List;
 
-/** Perfil publico completo de un prestador: datos, categorias, servicios activos y resenas. */
+/** Perfil publico completo de un prestador: datos, categorias, servicios activos, portafolio verificado y resenas. */
 @Data @Builder @NoArgsConstructor @AllArgsConstructor
 public class ProviderDetailResponse {
     private Long id;
@@ -35,4 +35,6 @@ public class ProviderDetailResponse {
     private List<CategoryResponse> categories;
     private List<ServiceOfferingResponse> services;
     private List<ReviewResponse> recentReviews;
+    /** Evidencias fotograficas reales de contrataciones aprobadas (APROBADO) en NexJob. */
+    private List<VerifiedPortfolioItemResponse> verifiedPortfolio;
 }

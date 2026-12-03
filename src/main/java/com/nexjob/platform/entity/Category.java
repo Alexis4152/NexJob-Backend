@@ -1,6 +1,7 @@
 package com.nexjob.platform.entity;
 
 import jakarta.persistence.*;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -35,5 +36,6 @@ public class Category extends AuditableEntity {
     // definido, el formulario del cliente se comporta igual que antes de esta funcionalidad.
     @Convert(converter = CategoryIntakeFieldsConverter.class)
     @Column(name = "intake_fields_json", columnDefinition = "TEXT")
+    @Builder.Default
     private List<CategoryIntakeField> intakeFields = new ArrayList<>();
 }

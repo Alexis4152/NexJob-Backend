@@ -1,32 +1,46 @@
 package com.nexjob.platform.service.impl;
 
+import com.nexjob.platform.dto.request.KycReviewRequest;
+import com.nexjob.platform.dto.request.ProviderCurpRequest;
 import com.nexjob.platform.dto.request.ProviderProfileRequest;
+import com.nexjob.platform.dto.request.ReviewReplyRequest;
+import com.nexjob.platform.dto.response.BusyWindowResponse;
 import com.nexjob.platform.dto.response.ProviderDetailResponse;
 import com.nexjob.platform.dto.response.ProviderSelfResponse;
 import com.nexjob.platform.dto.response.ProviderSummaryResponse;
 import com.nexjob.platform.dto.response.ReviewResponse;
 import com.nexjob.platform.dto.response.ServiceOfferingResponse;
+import com.nexjob.platform.dto.response.VerifiedPortfolioItemResponse;
+import com.nexjob.platform.entity.Booking;
+import com.nexjob.platform.entity.BookingEvidence;
 import com.nexjob.platform.entity.BookingStatusHistory;
 import com.nexjob.platform.entity.Category;
 import com.nexjob.platform.entity.ProviderProfile;
+import com.nexjob.platform.entity.ProviderTimeOff;
 import com.nexjob.platform.entity.Review;
+import com.nexjob.platform.entity.ServiceImage;
 import com.nexjob.platform.entity.ServiceOffering;
 import com.nexjob.platform.entity.User;
 import com.nexjob.platform.enums.BookingStatus;
+import com.nexjob.platform.enums.KycDocumentType;
+import com.nexjob.platform.enums.KycStatus;
 import com.nexjob.platform.exception.BusinessException;
 import com.nexjob.platform.exception.ResourceNotFoundException;
 import com.nexjob.platform.mapper.ProviderMapper;
 import com.nexjob.platform.mapper.ReviewMapper;
 import com.nexjob.platform.mapper.ServiceOfferingMapper;
+import com.nexjob.platform.repository.BookingEvidenceRepository;
 import com.nexjob.platform.repository.BookingRepository;
 import com.nexjob.platform.repository.BookingStatusHistoryRepository;
 import com.nexjob.platform.repository.CategoryRepository;
 import com.nexjob.platform.repository.ProviderProfileRepository;
+import com.nexjob.platform.repository.ProviderTimeOffRepository;
 import com.nexjob.platform.repository.ReviewRepository;
 import com.nexjob.platform.repository.ServiceImageRepository;
 import com.nexjob.platform.repository.ServiceOfferingRepository;
 import com.nexjob.platform.security.SecurityUtils;
 import com.nexjob.platform.service.FileStorageService;
+import com.nexjob.platform.service.NotificationService;
 import com.nexjob.platform.service.PostalCodeLookupService;
 import com.nexjob.platform.service.ProviderService;
 import com.nexjob.platform.service.ProviderSpecifications;
@@ -46,10 +60,15 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -62,17 +81,32 @@ public class ProviderServiceImpl implements ProviderService {
     private static final BigDecimal DESTACADO_MIN_RATING = BigDecimal.valueOf(4.5);
 
     private final ProviderProfileRepository providerProfileRepository;
+    private final ProviderTimeOffRepository providerTimeOffRepository;
     private final CategoryRepository categoryRepository;
     private final ServiceOfferingRepository serviceOfferingRepository;
     private final ServiceImageRepository serviceImageRepository;
     private final ReviewRepository reviewRepository;
     private final BookingRepository bookingRepository;
+    private final BookingEvidenceRepository bookingEvidenceRepository;
     private final BookingStatusHistoryRepository bookingStatusHistoryRepository;
     private final FileStorageService fileStorageService;
+    private final NotificationService notificationService;
     private final PostalCodeLookupService postalCodeLookupService;
     private final ProviderMapper providerMapper;
     private final ServiceOfferingMapper serviceOfferingMapper;
     private final ReviewMapper reviewMapper;
+
+    /** Metricas precargadas en lote para evitar consultas N+1 al paginar prestadores. */
+    private record ProviderBatchMetrics(
+            Map<Long, BigDecimal> fromPrices,
+            Set<Long> providersWithPhotos,
+            Map<Long, Long> avgResponseMinutes,
+            Map<Long, Long> completedJobs
+    ) {
+        static ProviderBatchMetrics empty() {
+            return new ProviderBatchMetrics(Map.of(), Set.of(), Map.of(), Map.of());
+        }
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -90,16 +124,18 @@ public class ProviderServiceImpl implements ProviderService {
 
         Pageable finalPageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sortFor(sort));
         Page<ProviderProfile> page = providerProfileRepository.findAll(spec, finalPageable);
-        return page.map(p -> providerMapper.toSummary(p, fromPriceOf(p), hasPhotosOf(p), null,
-                averageResponseMinutesOf(p.getId()), trustTierOf(p)));
+        ProviderBatchMetrics metrics = preloadMetrics(page.getContent().stream().map(ProviderProfile::getId).toList());
+
+        return page.map(p -> providerMapper.toSummary(
+                p,
+                metrics.fromPrices().get(p.getId()),
+                metrics.providersWithPhotos().contains(p.getId()),
+                null,
+                metrics.avgResponseMinutes().get(p.getId()),
+                trustTierOf(p, metrics.completedJobs().getOrDefault(p.getId(), 0L))
+        ));
     }
 
-    /**
-     * No hay soporte de distancia geografica nativo en el Specification dinamico de arriba
-     * (mezclar un ORDER BY calculado con el Sort de Pageable es fragil). El catalogo de
-     * prestadores es pequeno, asi que aqui se trae todo lo que ya cumple el resto de filtros
-     * y la distancia (Haversine, aproximada a nivel ciudad) se calcula y pagina en memoria.
-     */
     private Page<ProviderSummaryResponse> searchByDistance(Specification<ProviderProfile> spec, double lat, double lng,
                                                             Double maxDistanceKm, String sort, Pageable pageable) {
         record Ranked(ProviderProfile provider, Double distanceKm) {
@@ -116,12 +152,15 @@ public class ProviderServiceImpl implements ProviderService {
         } else if ("name".equalsIgnoreCase(sort)) {
             comparator = Comparator.comparing(r -> r.provider().getBusinessName());
         } else {
-            // "cercanos" (y cualquier otro valor): ya estamos en la rama con lat/lng, tiene sentido.
             comparator = Comparator.comparing(r -> r.distanceKm() == null ? Double.MAX_VALUE : r.distanceKm());
         }
         comparator = comparator.thenComparing(r -> r.provider().getId());
 
-        List<Ranked> ranked = providerProfileRepository.findAll(spec).stream()
+        Specification<ProviderProfile> effectiveSpec = (maxDistanceKm != null && maxDistanceKm > 0)
+                ? spec.and(ProviderSpecifications.withinBoundingBox(GeoUtils.boundingBox(lat, lng, maxDistanceKm)))
+                : spec;
+
+        List<Ranked> ranked = providerProfileRepository.findAll(effectiveSpec).stream()
                 .map(p -> new Ranked(p, (p.getLatitude() != null && p.getLongitude() != null)
                         ? GeoUtils.distanceKm(lat, lng, p.getLatitude().doubleValue(), p.getLongitude().doubleValue())
                         : null))
@@ -133,12 +172,60 @@ public class ProviderServiceImpl implements ProviderService {
         int from = Math.min(pageable.getPageNumber() * pageable.getPageSize(), total);
         int to = Math.min(from + pageable.getPageSize(), total);
 
-        List<ProviderSummaryResponse> content = ranked.subList(from, to).stream()
-                .map(r -> providerMapper.toSummary(r.provider(), fromPriceOf(r.provider()), hasPhotosOf(r.provider()), r.distanceKm(),
-                        averageResponseMinutesOf(r.provider().getId()), trustTierOf(r.provider())))
+        List<Ranked> pageSlice = ranked.subList(from, to);
+        ProviderBatchMetrics metrics = preloadMetrics(pageSlice.stream().map(r -> r.provider().getId()).toList());
+
+        List<ProviderSummaryResponse> content = pageSlice.stream()
+                .map(r -> {
+                    ProviderProfile p = r.provider();
+                    return providerMapper.toSummary(
+                            p,
+                            metrics.fromPrices().get(p.getId()),
+                            metrics.providersWithPhotos().contains(p.getId()),
+                            r.distanceKm(),
+                            metrics.avgResponseMinutes().get(p.getId()),
+                            trustTierOf(p, metrics.completedJobs().getOrDefault(p.getId(), 0L))
+                    );
+                })
                 .toList();
 
         return new PageImpl<>(content, pageable, total);
+    }
+
+    private ProviderBatchMetrics preloadMetrics(Collection<Long> providerIds) {
+        if (providerIds == null || providerIds.isEmpty()) {
+            return ProviderBatchMetrics.empty();
+        }
+
+        Map<Long, BigDecimal> fromPrices = new HashMap<>();
+        for (Object[] row : serviceOfferingRepository.findMinActivePricesByProviderIds(providerIds)) {
+            fromPrices.put((Long) row[0], (BigDecimal) row[1]);
+        }
+
+        Set<Long> providersWithPhotos = serviceImageRepository.findProviderIdsWithActiveServicePhotos(providerIds);
+
+        Map<Long, Long> completedJobs = new HashMap<>();
+        for (Object[] row : bookingRepository.countByProviderIdsAndStatus(providerIds, BookingStatus.APROBADO)) {
+            completedJobs.put((Long) row[0], (Long) row[1]);
+        }
+
+        Map<Long, List<BookingStatusHistory>> transitionsByProvider = bookingStatusHistoryRepository
+                .findResponseTransitionsByProviderIds(providerIds)
+                .stream()
+                .collect(Collectors.groupingBy(h -> h.getBooking().getProvider().getId()));
+
+        Map<Long, Long> avgResponseMinutes = new HashMap<>();
+        transitionsByProvider.forEach((providerId, list) -> {
+            List<BookingStatusHistory> recentFive = list.stream().limit(5).toList();
+            if (!recentFive.isEmpty()) {
+                long totalMinutes = recentFive.stream()
+                        .mapToLong(h -> Duration.between(h.getBooking().getCreatedAt(), h.getChangedAt()).toMinutes())
+                        .sum();
+                avgResponseMinutes.put(providerId, totalMinutes / recentFive.size());
+            }
+        });
+
+        return new ProviderBatchMetrics(fromPrices, providersWithPhotos, avgResponseMinutes, completedJobs);
     }
 
     private Sort sortFor(String sort) {
@@ -156,22 +243,6 @@ public class ProviderServiceImpl implements ProviderService {
         return Sort.by(Sort.Direction.ASC, "businessName").and(tieBreaker);
     }
 
-    private BigDecimal fromPriceOf(ProviderProfile p) {
-        return serviceOfferingRepository.findByProvider_IdAndIsActiveTrue(p.getId()).stream()
-                .map(ServiceOffering::getPrice)
-                .min(BigDecimal::compareTo)
-                .orElse(null);
-    }
-
-    private boolean hasPhotosOf(ProviderProfile p) {
-        return serviceImageRepository.existsByService_Provider_IdAndService_IsActiveTrue(p.getId());
-    }
-
-    /**
-     * Tiempo de respuesta real, promediado sobre las ultimas 5 solicitudes que el prestador
-     * realmente acepto o rechazo (nunca las auto-canceladas por el cron de expiracion). Null si
-     * todavia no tiene ninguna respuesta registrada, para no inventar un dato que no existe.
-     */
     private Long averageResponseMinutesOf(Long providerId) {
         List<BookingStatusHistory> recent = bookingStatusHistoryRepository
                 .findRecentResponseTransitions(providerId, PageRequest.of(0, 5));
@@ -188,13 +259,7 @@ public class ProviderServiceImpl implements ProviderService {
         return (int) bookingRepository.countByProvider_IdAndStatus(providerId, BookingStatus.APROBADO);
     }
 
-    /**
-     * Nivel de confianza (punto 15): BASICO (correo+telefono), VERIFICADO (+ identidad) y
-     * DESTACADO (+ experiencia, resenas, trabajos concluidos y buena calificacion). Acumulativo:
-     * cada nivel exige todo lo del anterior. Null si ni siquiera cumple BASICO. Todo calculado
-     * con datos reales ya existentes, nunca capturado a mano por el prestador.
-     */
-    private String trustTierOf(ProviderProfile p) {
+    private String trustTierOf(ProviderProfile p, long completedJobsCount) {
         boolean basico = Boolean.TRUE.equals(p.getEmailVerified()) && Boolean.TRUE.equals(p.getPhoneVerified());
         if (!basico) {
             return null;
@@ -204,7 +269,7 @@ public class ProviderServiceImpl implements ProviderService {
         }
         boolean destacado = p.getYearsExperience() != null && p.getYearsExperience() >= DESTACADO_MIN_YEARS_EXPERIENCE
                 && p.getTotalReviews() != null && p.getTotalReviews() >= DESTACADO_MIN_REVIEWS
-                && completedJobsOf(p.getId()) >= DESTACADO_MIN_COMPLETED_JOBS
+                && completedJobsCount >= DESTACADO_MIN_COMPLETED_JOBS
                 && p.getAverageRating() != null && p.getAverageRating().compareTo(DESTACADO_MIN_RATING) >= 0;
         return destacado ? "DESTACADO" : "VERIFICADO";
     }
@@ -215,9 +280,16 @@ public class ProviderServiceImpl implements ProviderService {
         ProviderProfile provider = providerProfileRepository.findByIdAndIsActiveTrue(providerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Prestador no encontrado: " + providerId));
 
-        List<ServiceOfferingResponse> services = serviceOfferingRepository.findByProvider_IdAndIsActiveTrue(providerId)
-                .stream()
-                .map(s -> serviceOfferingMapper.toResponse(s, serviceImageRepository.findByService_IdOrderBySortOrderAsc(s.getId())))
+        List<ServiceOffering> offerings = serviceOfferingRepository.findByProvider_IdAndIsActiveTrue(providerId);
+        Map<Long, List<ServiceImage>> imagesByServiceId = offerings.isEmpty()
+                ? Map.of()
+                : serviceImageRepository.findByService_IdInOrderBySortOrderAsc(
+                        offerings.stream().map(ServiceOffering::getId).toList())
+                  .stream()
+                  .collect(Collectors.groupingBy(img -> img.getService().getId()));
+
+        List<ServiceOfferingResponse> services = offerings.stream()
+                .map(s -> serviceOfferingMapper.toResponse(s, imagesByServiceId.getOrDefault(s.getId(), List.of())))
                 .toList();
 
         List<ReviewResponse> reviews = reviewRepository
@@ -226,8 +298,47 @@ public class ProviderServiceImpl implements ProviderService {
                 .getContent();
 
         int completedJobs = completedJobsOf(providerId);
+        List<VerifiedPortfolioItemResponse> verifiedPortfolio = getVerifiedPortfolio(providerId, 12);
 
-        return providerMapper.toDetail(provider, services, reviews, completedJobs, averageResponseMinutesOf(providerId), trustTierOf(provider));
+        return providerMapper.toDetail(
+                provider,
+                services,
+                reviews,
+                verifiedPortfolio,
+                completedJobs,
+                averageResponseMinutesOf(providerId),
+                trustTierOf(provider, completedJobs)
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<VerifiedPortfolioItemResponse> getVerifiedPortfolio(Long providerId, int limit) {
+        if (bookingEvidenceRepository == null) {
+            return List.of();
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        return bookingEvidenceRepository
+                .findByBooking_Provider_IdAndBooking_StatusOrderByCreatedAtDesc(
+                        providerId, BookingStatus.APROBADO, PageRequest.of(0, safeLimit))
+                .getContent()
+                .stream()
+                .map(ev -> VerifiedPortfolioItemResponse.builder()
+                        .evidenceId(ev.getId())
+                        .bookingId(ev.getBooking() != null ? ev.getBooking().getId() : null)
+                        .bookingFolio(ev.getBooking() != null ? ev.getBooking().getFolio() : null)
+                        .serviceId(ev.getBooking() != null && ev.getBooking().getService() != null
+                                ? ev.getBooking().getService().getId()
+                                : null)
+                        .serviceTitle(ev.getBooking() != null && ev.getBooking().getService() != null
+                                ? ev.getBooking().getService().getTitle()
+                                : "Servicio verificado")
+                        .url(ev.getUrl())
+                        .description(ev.getDescription())
+                        .stage(ev.getStage() != null ? ev.getStage().name() : "DESPUES")
+                        .completedAt(ev.getCreatedAt())
+                        .build())
+                .toList();
     }
 
     @Override
@@ -236,8 +347,46 @@ public class ProviderServiceImpl implements ProviderService {
         return bookingRepository.findByProvider_IdAndScheduledAtBetweenAndStatusNotInOrderByScheduledAtAsc(
                         providerId, from, to, BookingStatus.SLOT_RELEASED)
                 .stream()
-                .map(b -> b.getScheduledAt())
+                .map(Booking::getScheduledAt)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BusyWindowResponse> getBusyWindows(Long providerId, LocalDateTime from, LocalDateTime to) {
+        List<BusyWindowResponse> windows = new ArrayList<>();
+
+        List<Booking> bookings = bookingRepository.findByProvider_IdAndScheduledAtBetweenAndStatusNotInOrderByScheduledAtAsc(
+                providerId, from, to, BookingStatus.SLOT_RELEASED);
+        for (Booking b : bookings) {
+            if (b.getScheduledAt() == null) continue;
+            LocalDateTime start = b.getScheduledAt();
+            LocalDateTime end = b.getScheduledEndAt() != null
+                    ? b.getScheduledEndAt()
+                    : BookingServiceImpl.computeScheduledEndAt(b.getService(), start, Boolean.TRUE.equals(b.getRequiresOnsiteVisit()));
+            windows.add(BusyWindowResponse.builder()
+                    .startAt(start)
+                    .endAt(end)
+                    .type("BOOKING")
+                    .label("Servicio agendado")
+                    .build());
+        }
+
+        if (providerTimeOffRepository != null) {
+            List<ProviderTimeOff> timeOffs = providerTimeOffRepository
+                    .findByProvider_IdAndEndAtGreaterThanEqualAndStartAtLessThanEqualOrderByStartAtAsc(providerId, from, to);
+            for (ProviderTimeOff t : timeOffs) {
+                windows.add(BusyWindowResponse.builder()
+                        .startAt(t.getStartAt())
+                        .endAt(t.getEndAt())
+                        .type("TIME_OFF")
+                        .label(t.getReason() != null ? t.getReason() : "Horario no disponible")
+                        .build());
+            }
+        }
+
+        windows.sort(Comparator.comparing(BusyWindowResponse::startAt));
+        return windows;
     }
 
     @Override
@@ -258,6 +407,36 @@ public class ProviderServiceImpl implements ProviderService {
 
     @Override
     @Transactional
+    public ReviewResponse replyToReview(Long reviewId, ReviewReplyRequest request) {
+        ProviderProfile profile = myProfile();
+        Review review = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new ResourceNotFoundException("Resena no encontrada: " + reviewId));
+        if (review.getProvider() == null || !review.getProvider().getId().equals(profile.getId())) {
+            throw new ResourceNotFoundException("Resena no encontrada: " + reviewId);
+        }
+        if (request == null || request.reply() == null || request.reply().isBlank()) {
+            throw new BusinessException("La respuesta no puede estar vacia");
+        }
+        review.setProviderReply(request.reply().trim());
+        review.setProviderRepliedAt(LocalDateTime.now());
+        Review saved = reviewRepository.save(review);
+
+        if (saved.getClient() != null && notificationService != null) {
+            notificationService.notify(
+                    saved.getClient(),
+                    saved.getBooking(),
+                    "REVIEW_REPLIED",
+                    "El prestador respondio a tu resena",
+                    profile.getBusinessName() + " respondio a la resena que dejaste en su servicio.",
+                    saved.getBooking() != null ? "/mis-contrataciones/" + saved.getBooking().getId() : "/prestadores/" + profile.getId()
+            );
+        }
+
+        return reviewMapper.toResponse(saved);
+    }
+
+    @Override
+    @Transactional
     public ProviderSelfResponse updateMyProfile(ProviderProfileRequest request) {
         ProviderProfile profile = myProfile();
         Set<Category> categories = new HashSet<>(categoryRepository.findAllById(request.getCategoryIds()));
@@ -271,8 +450,8 @@ public class ProviderServiceImpl implements ProviderService {
         profile.setPostalCode(request.getPostalCode());
         profile.setServiceDays(request.getServiceDays());
         profile.setServiceHours(request.getServiceHours());
-        // Solo se sobreescribe lat/lng si el CP existe en el catalogo: si no se encuentra
-        // (o se dejo en blanco) se conserva la coordenada previa en vez de borrarla.
+        profile.setClabe(request.getClabe() != null && !request.getClabe().isBlank() ? request.getClabe().trim() : null);
+        profile.setBankName(request.getBankName() != null && !request.getBankName().isBlank() ? request.getBankName().trim() : null);
         postalCodeLookupService.lookup(request.getPostalCode()).ifPresent(coords -> {
             profile.setLatitude(coords.latitude());
             profile.setLongitude(coords.longitude());
@@ -291,6 +470,53 @@ public class ProviderServiceImpl implements ProviderService {
     }
 
     @Override
+    @Transactional
+    public ProviderSelfResponse updateMyCurp(ProviderCurpRequest request) {
+        ProviderProfile profile = myProfile();
+        String normalizedCurp = request.curp().trim().toUpperCase();
+        profile.setCurp(normalizedCurp);
+        profile.setUpdatedBy(SecurityUtils.getCurrentUserOrNull());
+        return providerMapper.toSelf(providerProfileRepository.save(profile));
+    }
+
+    @Override
+    @Transactional
+    public ProviderSelfResponse uploadMyKycDocument(KycDocumentType documentType, MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Selecciona una imagen valida del documento");
+        }
+        ProviderProfile profile = myProfile();
+        String url = fileStorageService.store(file, "kyc");
+        switch (documentType) {
+            case INE_FRENTE -> profile.setIneFrontUrl(url);
+            case INE_REVERSO -> profile.setIneBackUrl(url);
+            case COMPROBANTE_DOMICILIO -> profile.setAddressProofUrl(url);
+        }
+        profile.setUpdatedBy(SecurityUtils.getCurrentUserOrNull());
+        return providerMapper.toSelf(providerProfileRepository.save(profile));
+    }
+
+    @Override
+    @Transactional
+    public ProviderSelfResponse submitMyKyc() {
+        ProviderProfile profile = myProfile();
+        if (profile.getCurp() == null || profile.getCurp().isBlank()) {
+            throw new BusinessException("Debes capturar tu CURP antes de enviar tu expediente");
+        }
+        if (profile.getIneFrontUrl() == null || profile.getIneBackUrl() == null) {
+            throw new BusinessException("Debes subir tanto el frente como el reverso de tu INE vigente");
+        }
+        if (profile.getAddressProofUrl() == null) {
+            throw new BusinessException("Debes subir tu comprobante de domicilio (menor a 3 meses)");
+        }
+        profile.setKycStatus(KycStatus.EN_REVISION);
+        profile.setKycRejectionReason(null);
+        profile.setKycSubmittedAt(LocalDateTime.now());
+        profile.setUpdatedBy(SecurityUtils.getCurrentUserOrNull());
+        return providerMapper.toSelf(providerProfileRepository.save(profile));
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public Page<ProviderSelfResponse> adminList(String q, Pageable pageable) {
         Page<ProviderProfile> page = providerProfileRepository.findAll(
@@ -300,10 +526,56 @@ public class ProviderServiceImpl implements ProviderService {
 
     @Override
     @Transactional
+    public ProviderSelfResponse adminReviewKyc(Long providerId, KycReviewRequest request) {
+        ProviderProfile profile = providerProfileRepository.findById(providerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Prestador no encontrado: " + providerId));
+
+        boolean approved = Boolean.TRUE.equals(request.approved());
+        if (!approved && (request.rejectionReason() == null || request.rejectionReason().isBlank())) {
+            throw new BusinessException("Indica el motivo del rechazo para que el prestador pueda corregir sus documentos");
+        }
+
+        profile.setKycStatus(approved ? KycStatus.APROBADO : KycStatus.RECHAZADO);
+        profile.setIsVerified(approved);
+        profile.setKycRejectionReason(approved ? null : request.rejectionReason().trim());
+        profile.setKycReviewedAt(LocalDateTime.now());
+        profile.setUpdatedBy(SecurityUtils.getCurrentUserOrNull());
+        ProviderProfile saved = providerProfileRepository.save(profile);
+
+        if (saved.getUser() != null) {
+            if (approved) {
+                notificationService.notify(
+                        saved.getUser(),
+                        null,
+                        "KYC_APROBADO",
+                        "Identidad verificada",
+                        "Tu expediente de identidad (INE/CURP) fue aprobado. Tu perfil y gafete digital ya cuentan con la insignia de Identidad Verificada.",
+                        "/prestador/perfil"
+                );
+            } else {
+                notificationService.notify(
+                        saved.getUser(),
+                        null,
+                        "KYC_RECHAZADO",
+                        "Observaciones en tu verificacion de identidad",
+                        "Revisa tu expediente KYC: " + saved.getKycRejectionReason(),
+                        "/prestador/perfil"
+                );
+            }
+        }
+        return providerMapper.toSelf(saved);
+    }
+
+    @Override
+    @Transactional
     public ProviderSelfResponse adminSetVerified(Long providerId, boolean verified) {
         ProviderProfile profile = providerProfileRepository.findById(providerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Prestador no encontrado: " + providerId));
         profile.setIsVerified(verified);
+        if (verified) {
+            profile.setKycStatus(KycStatus.APROBADO);
+            profile.setKycReviewedAt(LocalDateTime.now());
+        }
         profile.setUpdatedBy(SecurityUtils.getCurrentUserOrNull());
         return providerMapper.toSelf(providerProfileRepository.save(profile));
     }
@@ -349,7 +621,7 @@ public class ProviderServiceImpl implements ProviderService {
     public String computeTrustTier(Long providerId) {
         ProviderProfile provider = providerProfileRepository.findById(providerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Prestador no encontrado: " + providerId));
-        return trustTierOf(provider);
+        return trustTierOf(provider, completedJobsOf(providerId));
     }
 
     private ProviderProfile myProfile() {

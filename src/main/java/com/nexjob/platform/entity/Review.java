@@ -36,6 +36,12 @@ public class Review {
     @Column(length = 1000)
     private String comment;
 
+    @Column(name = "provider_reply", length = 1000)
+    private String providerReply;
+
+    @Column(name = "provider_replied_at")
+    private LocalDateTime providerRepliedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

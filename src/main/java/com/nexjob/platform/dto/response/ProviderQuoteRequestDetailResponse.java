@@ -20,6 +20,9 @@ public class ProviderQuoteRequestDetailResponse {
     private String description;
     private String city;
     private LocalDateTime scheduledAt;
+    private Boolean requiresOnsiteVisit;
+    private String intakeAnswersJson;
+    private String referenceImageUrl;
     private String urgency;
     private String requestStatus;
     private LocalDateTime createdAt;

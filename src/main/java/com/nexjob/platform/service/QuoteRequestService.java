@@ -9,11 +9,14 @@ import com.nexjob.platform.dto.response.QuoteRequestDetailResponse;
 import com.nexjob.platform.dto.response.QuoteRequestSummaryResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.web.multipart.MultipartFile;
 
 public interface QuoteRequestService {
 
     // Cliente
     QuoteRequestDetailResponse create(QuoteRequestCreateRequest request);
+
+    QuoteRequestDetailResponse uploadReferenceImage(Long id, MultipartFile file);
 
     Page<QuoteRequestSummaryResponse> getMine(Pageable pageable);
 

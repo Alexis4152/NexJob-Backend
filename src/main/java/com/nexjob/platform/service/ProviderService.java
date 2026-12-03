@@ -1,10 +1,16 @@
 package com.nexjob.platform.service;
 
+import com.nexjob.platform.dto.request.KycReviewRequest;
+import com.nexjob.platform.dto.request.ProviderCurpRequest;
 import com.nexjob.platform.dto.request.ProviderProfileRequest;
+import com.nexjob.platform.dto.request.ReviewReplyRequest;
+import com.nexjob.platform.dto.response.BusyWindowResponse;
 import com.nexjob.platform.dto.response.ProviderDetailResponse;
 import com.nexjob.platform.dto.response.ProviderSelfResponse;
 import com.nexjob.platform.dto.response.ProviderSummaryResponse;
 import com.nexjob.platform.dto.response.ReviewResponse;
+import com.nexjob.platform.dto.response.VerifiedPortfolioItemResponse;
+import com.nexjob.platform.enums.KycDocumentType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
@@ -26,15 +32,29 @@ public interface ProviderService {
 
     List<LocalDateTime> getBusySlots(Long providerId, LocalDateTime from, LocalDateTime to);
 
+    List<BusyWindowResponse> getBusyWindows(Long providerId, LocalDateTime from, LocalDateTime to);
+
+    List<VerifiedPortfolioItemResponse> getVerifiedPortfolio(Long providerId, int limit);
+
     ProviderSelfResponse getMyProfile();
 
     Page<ReviewResponse> getMyReviews(Long serviceId, Pageable pageable);
+
+    ReviewResponse replyToReview(Long reviewId, ReviewReplyRequest request);
 
     ProviderSelfResponse updateMyProfile(ProviderProfileRequest request);
 
     ProviderSelfResponse updateMyProfileImage(MultipartFile file);
 
+    ProviderSelfResponse updateMyCurp(ProviderCurpRequest request);
+
+    ProviderSelfResponse uploadMyKycDocument(KycDocumentType documentType, MultipartFile file);
+
+    ProviderSelfResponse submitMyKyc();
+
     Page<ProviderSelfResponse> adminList(String q, Pageable pageable);
+
+    ProviderSelfResponse adminReviewKyc(Long providerId, KycReviewRequest request);
 
     ProviderSelfResponse adminSetVerified(Long providerId, boolean verified);
 

@@ -34,6 +34,14 @@ public class ServiceOffering extends AuditableEntity {
     @Column(name = "description", length = 2000)
     private String description;
 
+    // Alcance explicito para evitar malentendidos con el cliente: que incluye el precio base
+    // y que conceptos o materiales se cotizan por separado si aplican en sitio.
+    @Column(name = "includes_description", length = 1000)
+    private String includesDescription;
+
+    @Column(name = "excludes_description", length = 1000)
+    private String excludesDescription;
+
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal price;
 

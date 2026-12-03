@@ -28,6 +28,8 @@ public class ServiceOfferingMapper {
                 .categoryIntakeFields(categoryMapper.toIntakeFieldResponses(s.getCategory().getIntakeFields()))
                 .title(s.getTitle())
                 .description(s.getDescription())
+                .includesDescription(s.getIncludesDescription())
+                .excludesDescription(s.getExcludesDescription())
                 .price(s.getPrice())
                 .priceType(s.getPriceType().name())
                 .estimatedDurationValue(s.getEstimatedDurationValue())

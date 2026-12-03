@@ -4,10 +4,11 @@ import com.nexjob.platform.enums.DeliveryMethod;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.time.LocalDateTime;
+
 /**
- * Datos que el cliente confirma al aceptar una cotizacion: como se le hace llegar el trabajo.
- * Direccion/ciudad son obligatorias solo si elige DOMICILIO; si elige RECOGER_SITIO se usa la
- * ciudad registrada del prestador (ver BookingServiceImpl.acceptQuote).
+ * Datos que el cliente confirma al aceptar una cotizacion: como se le hace llegar el trabajo y,
+ * opcionalmente, la fecha y hora exacta en que desea agendar la visita.
  */
 @Data
 public class AcceptQuoteRequest {
@@ -18,4 +19,6 @@ public class AcceptQuoteRequest {
     private String addressLine;
 
     private String city;
+
+    private LocalDateTime scheduledAt;
 }

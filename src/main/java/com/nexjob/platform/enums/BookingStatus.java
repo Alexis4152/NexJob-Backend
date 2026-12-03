@@ -5,7 +5,8 @@ import java.util.Set;
 /**
  * Estados del ciclo de vida de una contratacion. El tablero Kanban del prestador
  * ({@code GET /api/provider/bookings}) agrupa estas columnas: SOLICITADO ("Solicitudes"),
- * ACEPTADO ("Por hacer"), EN_PROCESO ("En proceso") y CONCLUIDO/APROBADO ("Concluidos").
+ * ACEPTADO ("Por hacer"), EN_PROCESO ("En proceso"), EN_DISPUTA ("En disputa / Mediacion")
+ * y CONCLUIDO/APROBADO ("Concluidos").
  */
 public enum BookingStatus {
     SOLICITADO,
@@ -19,6 +20,9 @@ public enum BookingStatus {
     ACEPTADO,
     EN_PROCESO,
     CONCLUIDO,
+    // El cliente reporto una inconformidad antes de aprobar y liberar el pago; el monto queda en
+    // custodia hasta que un Administrador medie y emita su resolucion.
+    EN_DISPUTA,
     APROBADO,
     RECHAZADO,
     CANCELADO;

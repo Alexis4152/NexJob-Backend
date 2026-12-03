@@ -2,8 +2,12 @@ package com.nexjob.platform.controller;
 
 import com.nexjob.platform.dto.ApiResponse;
 import com.nexjob.platform.dto.PageResponse;
+import com.nexjob.platform.dto.response.AvailableSlotResponse;
+import com.nexjob.platform.dto.response.BusyWindowResponse;
 import com.nexjob.platform.dto.response.ProviderDetailResponse;
 import com.nexjob.platform.dto.response.ProviderSummaryResponse;
+import com.nexjob.platform.dto.response.VerifiedPortfolioItemResponse;
+import com.nexjob.platform.service.ProviderAvailableSlotsService;
 import com.nexjob.platform.service.ProviderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -22,6 +26,7 @@ import java.util.List;
 public class PublicProviderController {
 
     private final ProviderService providerService;
+    private final ProviderAvailableSlotsService availableSlotsService;
 
     @GetMapping
     public ApiResponse<PageResponse<ProviderSummaryResponse>> search(
@@ -59,5 +64,29 @@ public class PublicProviderController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
         return ApiResponse.ok(providerService.getBusySlots(id, from, to));
+    }
+
+    @GetMapping("/{id}/busy-windows")
+    public ApiResponse<List<BusyWindowResponse>> busyWindows(
+            @PathVariable Long id,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
+        return ApiResponse.ok(providerService.getBusyWindows(id, from, to));
+    }
+
+    @GetMapping("/{id}/available-slots")
+    public ApiResponse<List<AvailableSlotResponse>> availableSlots(
+            @PathVariable Long id,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(defaultValue = "60") int durationMinutes,
+            @RequestParam(required = false) Long ignoreBookingId) {
+        return ApiResponse.ok(availableSlotsService.getAvailableSlots(id, date, durationMinutes, ignoreBookingId));
+    }
+
+    @GetMapping("/{id}/portfolio")
+    public ApiResponse<List<VerifiedPortfolioItemResponse>> portfolio(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "24") int limit) {
+        return ApiResponse.ok(providerService.getVerifiedPortfolio(id, limit));
     }
 }

@@ -13,7 +13,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** Registro del cobro liberado por el cliente al validar una contratacion concluida. */
+/** Registro del cobro liberado por el cliente al validar una contratacion concluida, con desglose de comision y neto al prestador. */
 @Entity
 @Table(name = "payments")
 @Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
@@ -32,6 +32,17 @@ public class Payment {
 
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
+
+    @Column(name = "commission_amount", nullable = false, precision = 12, scale = 2)
+    @Builder.Default
+    private BigDecimal commissionAmount = BigDecimal.ZERO;
+
+    @Column(name = "provider_net_amount", nullable = false, precision = 12, scale = 2)
+    @Builder.Default
+    private BigDecimal providerNetAmount = BigDecimal.ZERO;
+
+    @Column(name = "payout_reference", length = 80)
+    private String payoutReference;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)

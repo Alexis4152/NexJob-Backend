@@ -25,6 +25,7 @@ public class QuoteResponse {
     private BigDecimal price;
     private LocalDateTime availableAt;
     private String note;
+    private Boolean includesMaterials;
     private String status;
     private LocalDateTime createdAt;
 }

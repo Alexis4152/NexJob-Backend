@@ -4,6 +4,7 @@ import com.nexjob.platform.enums.BookingUrgency;
 import com.nexjob.platform.enums.PaymentMethod;
 import com.nexjob.platform.enums.QuoteRequestStatus;
 import jakarta.persistence.*;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -53,6 +54,16 @@ public class QuoteRequest extends AuditableEntity {
 
     @Column(name = "scheduled_at", nullable = false)
     private LocalDateTime scheduledAt;
+
+    @Column(name = "requires_onsite_visit", nullable = false)
+    @Builder.Default
+    private Boolean requiresOnsiteVisit = false;
+
+    @Column(name = "intake_answers_json", columnDefinition = "TEXT")
+    private String intakeAnswersJson;
+
+    @Column(name = "reference_image_url", length = 500)
+    private String referenceImageUrl;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_method", nullable = false, length = 20)

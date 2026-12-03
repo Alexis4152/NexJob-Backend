@@ -14,6 +14,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Flujo del cliente para "Solicitar varias cotizaciones" (punto 18): describe una vez lo que
@@ -31,6 +32,13 @@ public class QuoteRequestController {
     public ResponseEntity<ApiResponse<QuoteRequestDetailResponse>> create(@Valid @RequestBody QuoteRequestCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(quoteRequestService.create(request), "Solicitud de cotizacion enviada"));
+    }
+
+    @PostMapping(value = "/{id}/reference-image", consumes = "multipart/form-data")
+    public ApiResponse<QuoteRequestDetailResponse> uploadReferenceImage(
+            @PathVariable Long id,
+            @RequestParam("file") MultipartFile file) {
+        return ApiResponse.ok(quoteRequestService.uploadReferenceImage(id, file), "Foto de referencia agregada");
     }
 
     @GetMapping("/mine")

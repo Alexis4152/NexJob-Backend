@@ -1,5 +1,6 @@
 package com.nexjob.platform.entity;
 
+import com.nexjob.platform.enums.KycStatus;
 import com.nexjob.platform.enums.ServiceDays;
 import com.nexjob.platform.enums.ServiceHours;
 import jakarta.persistence.*;
@@ -8,16 +9,16 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.BatchSize;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Perfil extendido de un {@link User} con rol PROVIDER: describe su oficio, cobertura y
- * reputacion. {@code averageRating}/{@code totalReviews} se recalculan cada vez que se
- * registra una {@link Review} nueva (ver ReviewServiceImpl) para no tener que agregar sobre
- * toda la tabla de resenas en cada busqueda de catalogo.
+ * Perfil extendido de un {@link User} con rol PROVIDER: describe su oficio, cobertura,
+ * reputacion y expediente de verificacion documental (KYC Mexico).
  */
 @Entity
 @Table(name = "provider_profiles")
@@ -96,12 +97,54 @@ public class ProviderProfile extends AuditableEntity {
     @Builder.Default
     private Boolean profileComplete = false;
 
+    // ── Expediente KYC (Mexico: CURP, INE frente/reverso y comprobante de domicilio) ──
+
+    @Column(name = "curp", length = 18)
+    private String curp;
+
+    @Column(name = "ine_front_url", length = 500)
+    private String ineFrontUrl;
+
+    @Column(name = "ine_back_url", length = 500)
+    private String ineBackUrl;
+
+    @Column(name = "address_proof_url", length = 500)
+    private String addressProofUrl;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kyc_status", nullable = false, length = 20)
+    @Builder.Default
+    private KycStatus kycStatus = KycStatus.NO_ENVIADO;
+
+    @Column(name = "kyc_rejection_reason", length = 500)
+    private String kycRejectionReason;
+
+    @Column(name = "kyc_submitted_at")
+    private LocalDateTime kycSubmittedAt;
+
+    @Column(name = "kyc_reviewed_at")
+    private LocalDateTime kycReviewedAt;
+
+    // ── Datos bancarios para dispersion de pagos liberados (Monedero SPEI) ──
+
+    @Column(name = "clabe", length = 18)
+    private String clabe;
+
+    @Column(name = "bank_name", length = 80)
+    private String bankName;
+
+    @Version
+    @Column(nullable = false)
+    @Builder.Default
+    private Long version = 0L;
+
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "provider_categories",
             joinColumns = @JoinColumn(name = "provider_profile_id"),
             inverseJoinColumns = @JoinColumn(name = "category_id")
     )
+    @BatchSize(size = 25)
     @Builder.Default
     private Set<Category> categories = new HashSet<>();
 }
